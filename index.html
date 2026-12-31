@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>AnisoMamba-Reg: Anisotropy-Aware Scan Ordering for Cardiac Cine MRI Deformable Registration</title>
-<meta name="description" content="Master's thesis introduction: AnisoMamba-Reg, anisotropy-aware scan ordering for Mamba-based cardiac cine MRI deformable registration.">
+<title>Design of a Mamba-Based Network for Deformable Registration of Cardiac Magnetic Resonance Images</title>
+<meta name="description" content="Master's thesis: AnisoMamba-Reg (AMR), an unsupervised Mamba-based network for ED&ndash;ES deformable registration of anisotropic cardiac cine MRI.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600&amp;family=Source+Serif+4:wght@400;600;700&amp;display=swap">
 <style>
 :root{
@@ -107,49 +107,399 @@ ul.links li{margin-bottom:.3rem}
   body{background:#fff;color:#000}
 }
 
+.masthead .ko{color:var(--muted);font-family:var(--sans);font-size:1rem;margin:-6px 0 14px}
 </style>
 </head>
 <body>
 <header class="masthead">
   <div class="wrap">
-    <h1>AnisoMamba-Reg: Anisotropy-Aware Scan Ordering for Cardiac Cine MRI Deformable Registration</h1>
+    <h1>Design of a Mamba-Based Network for Deformable Registration of Cardiac Magnetic Resonance Images</h1>
+    <p class="ko" lang="ko">심장 자기공명영상 변형 정합을 위한 Mamba 기반 네트워크 설계</p>
     <p class="author">Min Sung Lee</p>
-    <p class="affil">Master&rsquo;s thesis, Department of Information Convergence Engineering (AI Major), Pusan National University</p>
+    <p class="affil">Master&rsquo;s thesis, Department of Information Convergence Engineering (AI Major), Pusan National University, February 2027</p>
     <p class="affil">Advisor: Prof. Jin Kyu Gahm, School of Computer Science and Engineering</p>
   </div>
 </header>
-<nav class="tabs" aria-label="Pages"><div class="wrap"><a href="#overview" data-page="overview">Overview</a><a href="#motivation" data-page="motivation">Motivation</a></div></nav>
+<nav class="tabs" aria-label="Pages"><div class="wrap"><a href="#overview" data-page="overview">Overview</a><a href="#motivation" data-page="motivation">Motivation</a><a href="#method" data-page="method">Method</a><a href="#setup" data-page="setup">Setup</a><a href="#results" data-page="results">Results</a><a href="#analysis" data-page="analysis">Ablation</a><a href="#efficiency" data-page="efficiency">Efficiency</a><a href="#strain" data-page="strain">Strain</a><a href="#conclusion" data-page="conclusion">Conclusion</a><a href="#references" data-page="references">References</a></div></nav>
 <main class="wrap">
 <section class="page" id="overview" aria-label="Overview">
 <h2>Overview</h2>
-<p class="lead">Aligning the end-diastolic (ED) and end-systolic (ES) frames of a cardiac cine MRI is a basic step for estimating myocardial strain, checking wall motion, and measuring cardiac function. This thesis presents <strong>AnisoMamba-Reg</strong>, an unsupervised deformable registration network built on Mamba, a selective state-space model that reads 3D features as a 1D sequence.</p>
-<p>The order in which that sequence is read decides which voxels end up as neighbors. Cardiac MRI is strongly anisotropic (1.8 &times; 1.8 &times; 10.0 mm), so we redesign the scan order around that fact instead of treating all three axes alike.</p>
+<p class="lead">Registering the end-diastolic (ED) and end-systolic (ES) frames of a cardiac cine MRI is the basis of regional myocardial motion and strain analysis. This thesis proposes <strong>AnisoMamba-Reg (AMR)</strong>, an unsupervised Mamba-based registration network designed around four properties of this task: large deformation, the need for physically plausible fields, two states of one structure, and strong through-plane anisotropy.</p>
+<p>AMR combines a weight-shared Siamese Mamba encoder with sum and difference fusion, a Laplacian pyramid decoder with feature warping, and velocity-field integration. It handles the anisotropy (1.8 &times; 1.8 &times; 10 mm voxels) with a (4, 4, 1) patch embedding that never reduces the slice axis and a <strong>Flip4 scan</strong> that traverses the slice axis slowest.</p>
 
-<h3>Main result</h3>
+<h3>Main results</h3>
 <dl class="facts">
-  <dt>Dataset</dt><dd>ACDC, public cardiac cine MRI</dd>
-  <dt>Bidirectional Dice</dt><dd>79.72% (VoxelMorph 74.56, TransMorph 75.34, MambaMorph 74.12, LapWarp 77.21)</dd>
-  <dt>HD95</dt><dd>8.29 mm (LapWarp 9.16 mm)</dd>
-  <dt>Folding (NJD)</dt><dd>0.099% (LapWarp 0.156%)</dd>
+  <dt>Dataset</dt><dd>ACDC test set, 50 subjects (100 ordered pairs), five-fold cross-validation</dd>
+  <dt>Mean Dice</dt><dd>80.43% single model, 80.86% ensemble (best baseline LapWarp 78.05%)</dd>
+  <dt>Same loss</dt><dd>+0.39 pp Dice over LapWarp trained with the AMR loss (p = 0.010)</dd>
+  <dt>HD95</dt><dd>8.04 mm (LapWarp 9.06 mm)</dd>
+  <dt>Folding (NJD)</dt><dd>0.099% (LapWarp 0.185%)</dd>
+  <dt>Compute</dt><dd>245 GMACs per pair, about 27% of LapWarp</dd>
+  <dt>Zero-shot</dt><dd>73.09% mean Dice on M&amp;Ms without retraining</dd>
+  <dt>Strain</dt><dd>Global circumferential strain correlates with the segmentation reference at r = 0.829</dd>
 </dl>
+
 <h3>Contributions</h3>
 <ul class="plain">
-  <li>An anisotropic patch embedding and a Siamese Mamba encoder that combines the two images' features by sum and difference.</li>
-  <li>A scan ordering that reads in-plane (H, W) tokens first: HWD and WHD permutations, each traversed forward and in reverse (four paths, called Flip4-scan).</li>
-  <li>A Laplacian-pyramid decoder with feature warping (adopted from LapWarp), combined with these encoder features, followed by velocity-field integration.</li>
+  <li><strong>A Mamba-based registration network whose patch embedding and scan order follow the voxel spacing.</strong> AMR outperforms five baselines retrained with their original losses, and LapWarp retrained with the AMR loss, at about a quarter of LapWarp&rsquo;s MACs.</li>
+  <li><strong>An analysis of scan order on anisotropic volumes.</strong> With only the scan module changed, Dice rose as more paths traversed the slice axis slowest; configurations in which at least half of the paths traverse the slice axis fastest did not beat Flip4.</li>
+  <li><strong>An ablation of the main design elements.</strong> Removing or replacing the multi-scale similarity term, the anisotropic patch embedding, the shared encoder or the velocity integration each lowered Dice.</li>
 </ul>
-<div class="pager"><span></span><a class="pg" href="#motivation" rel="next">Motivation &rarr;</a></div></section>
+<div class="pager"><span></span><a class="pg" href="#motivation" rel="next">Motivation &rarr;</a></div>
+</section>
 <section class="page" id="motivation" aria-label="Motivation">
-<h2>Motivation</h2>
+<h2>Motivation and related work</h2>
 <h3>Why ED&ndash;ES registration matters</h3>
-<p>The deformation field from ED to ES is the starting point for strain estimation, regional wall-motion analysis, and other measures of cardiac function [1, 2]. Errors in the field carry over into these measurements, for example when judging functional recovery after myocardial infarction or telling apart conditions such as hypertrophic cardiomyopathy.</p>
-<p>The task is demanding. ED and ES differ by a large deformation, contraction (ED&rarr;ES) and relaxation (ES&rarr;ED) are not equally hard, and the network has to capture both the global change of shape and local changes at tissue boundaries.</p>
+<p>Cardiovascular disease is one of the leading causes of death worldwide [1]. Cine MRI records the heart over the cardiac cycle and is widely used to assess ventricular volume, function and regional wall motion [2]. Global indices such as ejection fraction are computed from the ED and ES frames, but they do not show <em>where</em> the myocardium moves abnormally, and myocardial strain can be abnormal even when ejection fraction is preserved [3].</p>
+<p>Strain quantifies how much each part of the myocardium shortens or thickens from ED to ES [4]. Tagging MRI measures it directly but needs a separate acquisition and long post-processing [5]. Feature tracking works on routine cine images [6] but mainly follows the myocardial borders, and its results depend on the software package [7]. Deformable registration uses the intensities of the whole image to estimate a dense displacement field, including the inside of the myocardium, so motion and strain can be computed from cine images alone [8, 9].</p>
+<p>For clinical use the field must be accurate <em>and</em> physically plausible: strain is a spatial derivative of the displacement, so folded voxels (non-positive Jacobian determinant) corrupt it. Because segmentation labels are expensive, large cine cohorts call for unsupervised methods that learn from image similarity, and learning-based networks give a field in a single forward pass.</p>
+
+<h3>Four properties of the task</h3>
+<div class="tablewrap"><table>
+<caption>Properties of ED&ndash;ES cine MRI registration and the corresponding design in AMR.</caption>
+<thead><tr><th>Property</th><th style="text-align:left">Design</th></tr></thead>
+<tbody>
+<tr><th>Large ED&ndash;ES deformation</th><td class="order">Laplacian pyramid decoder with feature warping, multi-scale similarity term</td></tr>
+<tr><th>Physically plausible field</th><td class="order">Velocity-field integration; gradient, inverse-consistency and Jacobian terms</td></tr>
+<tr><th>Two states of one structure</th><td class="order">Weight-shared Siamese encoder, sum and difference fusion</td></tr>
+<tr><th>Through-plane anisotropy</th><td class="order">Anisotropic patch embedding and merging, Flip4 scan order</td></tr>
+</tbody></table></div>
+<p>Short-axis cine volumes have a slice spacing of 5&ndash;10 mm against an in-plane spacing of 1.4&ndash;1.7 mm [10]. A network that treats the three axes alike handles voxels at very different physical distances as equal neighbours [11]. Estimating motion slice by slice in 2D [12] ignores context between slices, and generic 3D registration networks do not consider the voxel spacing.</p>
+
 <h3>Mamba and the order of the sequence</h3>
-<p>CNN-based registration has a limited receptive field, and Transformer-based registration becomes expensive as the number of tokens grows. Mamba models long-range dependencies efficiently, but it processes a 1D sequence. A 3D feature map therefore has to be flattened, and the flattening order determines which voxels are neighbors in the sequence.</p>
-<h3>Cardiac MRI is anisotropic</h3>
-<p>Cine MRI is acquired as thick short-axis slices. After resampling, the in-plane spacing is 1.8 mm and the slice spacing is 10.0 mm, about 5.6 times coarser. If the feature map is flattened without a scan-order design, tokens that are adjacent along the depth axis (D) are also adjacent in the sequence, and the relationship along D may be weighted more strongly than the in-plane structure.</p>
-<p class="question">Can anisotropy-aware scan ordering improve Mamba-based cardiac deformable registration?</p>
-<h3>References</h3><ol class="refs"><li>A. Khalil, S.C. Ng, Y.M. Liew, and K.W. Lai, "An Overview on Image Registration Techniques for Cardiac Diagnosis and Treatment," <i>Cardiology Research and Practice</i>, Vol. 2018, Article 1437125, 2018.</li><li>M.M. Lamacie, P. Thavendiranathan, K. Hanneman, A. Greiser, M.-P. Jolly, R. Ward, et al., "Quantification of Global Myocardial Function by Cine MRI Deformable Registration-based Analysis: Comparison with MR Feature Tracking and Speckle-Tracking Echocardiography," <i>European Radiology</i>, Vol. 27, No. 4, pp. 1404-1415, 2017.</li></ol><div class="pager"><a class="pg" href="#overview" rel="prev">&larr; Overview</a><span></span></div></section>
+<p>Large deformations need long-range spatial context. Convolutional networks need deep stacks or large kernels to obtain it, and self-attention grows quadratically with the number of tokens [13]. Mamba [14] processes long sequences in linear time, but it reads a 1D sequence, so a 3D feature map must be flattened, and the flattening order decides which voxels become neighbours. If all axes are flattened alike, a voxel 10 mm away in the next slice becomes as close a neighbour as an in-plane voxel less than 2 mm away. Existing Mamba registration networks [15, 16] use a fixed order or cross-scans that ignore the voxel spacing.</p>
+
+<h3>Related work: deformable registration</h3>
+<p>Registration estimates a transformation &phi; = id + u that aligns a moving volume I<sub>m</sub> to a fixed volume I<sub>f</sub>; the warp I<sub>m</sub>&#8728;&phi; is computed with a differentiable spatial transformer [17]. To improve topology preservation, a network can predict a stationary velocity field v and integrate it by scaling and squaring [18]. Unsupervised training minimizes an image similarity term plus a regularizer on the field [19].</p>
+<div class="eq">&phi;&#770; = arg min<sub>&phi;</sub> &nbsp;<var>L</var><sub>sim</sub>(I<sub>f</sub>, I<sub>m</sub>&#8728;&phi;) + &lambda; <var>L</var><sub>reg</sub>(&phi;)</div>
+<p>Classical methods optimize each pair iteratively: free-form deformations with B-spline control points [20], demons [21] and diffeomorphic models [22]. They are accurate but slow.</p>
+
+<h3>Related work: learning-based registration</h3>
+<p>VoxelMorph [19] replaced per-pair optimization with a U-Net [23] that predicts the field in one pass. Later work widened the receptive field with transformers [13] or large kernels [24], and estimated large displacements coarse to fine with Laplacian pyramid networks [25]; Learn2Reg [26] compared many of these methods. VoxelMorph, TransMorph and LKU-Net take the two volumes concatenated along the channel axis and ignore the voxel spacing, whereas dual-stream networks encode the two volumes separately [27, 28].</p>
+
+<h3>Related work: cardiac cine registration</h3>
+<p>Cine registration has been used for myocardial motion and strain [8, 9]; Khalil et al. review the field [29]. Learning-based cardiac methods exploit cardiac structure: joint motion estimation and segmentation [12], motion features for survival prediction [30], Slicer Network [31], and MemWarp [32], which uses a memory module and segmentation during training to preserve motion discontinuities at boundaries. LapWarp is MemWarp without the memory module. AMR does not use segmentation labels in its loss.</p>
+
+<h3>Related work: state-space models and Mamba</h3>
+<p>Structured state-space models (S4) [33] model long-range dependencies, and Mamba [14] makes the state parameters depend on the input. Applying them to images requires a scan order: bidirectional scans [34], cross-scans in several directions [35], 3D tri-oriented scans [36] and alternating directions per dimension [37]. Mamba has recently been used for MR&ndash;CT registration [15, 16]. Convolutional networks adapt pooling and kernels to the voxel spacing, as in nnU-Net [38], but the effect of a spacing-aware scan order on Mamba-based registration of anisotropic cine MRI had not been studied systematically.</p>
+
+<p class="question">Can a scan order adapted to the voxel spacing improve Mamba-based registration of anisotropic cardiac MRI?</p>
+<div class="pager"><a class="pg" href="#overview" rel="prev">&larr; Overview</a><a class="pg" href="#method" rel="next">Method &rarr;</a></div>
+</section>
+<section class="page" id="method" aria-label="Method">
+<h2>Method</h2>
+<h3>Overall architecture</h3>
+<p>The moving and fixed volumes are defined on a 128 &times; 128 &times; 16 grid with 1.8 &times; 1.8 &times; 10 mm voxels. AMR predicts &phi; = id + u so that I<sub>m</sub>&#8728;&phi; matches I<sub>f</sub>. Training is unsupervised: segmentation labels are used only for checkpoint selection and evaluation. Both ordered pairs (ED&rarr;ES and ES&rarr;ED) are training samples, so one set of weights handles both directions. The network has four parts and 23.75 M parameters, of which the encoder has 1.66 M:</p>
+<ul class="plain">
+  <li>a Siamese Mamba encoder with anisotropic patch embedding and the Flip4 scan,</li>
+  <li>sum and difference fusion of the two feature maps,</li>
+  <li>a Laplacian pyramid decoder with feature warping,</li>
+  <li>a full-resolution velocity head integrated by scaling and squaring.</li>
+</ul>
+
+<h3>Two states of one structure: Siamese encoder and fusion</h3>
+<p>ED and ES show the same anatomy in two cardiac phases. Instead of concatenating them into one stream (early fusion), AMR encodes them separately with one Mamba encoder E<sub>&theta;</sub> whose weights are shared, so both volumes lie in the same feature space and feature differences reflect the two states rather than two encoders [27, 28]. At each stage the features are fused as</p>
+<div class="eq">G<sup>(r)</sup> = [ F<sub>m</sub><sup>(r)</sup> + F<sub>f</sub><sup>(r)</sup>, &nbsp;F<sub>m</sub><sup>(r)</sup> &minus; F<sub>f</sub><sup>(r)</sup> ], &nbsp; r &isin; {16, 8, 4}</div>
+<p>The sum is meant to carry what both states share, and the difference the mismatch that the decoder must remove.</p>
+
+<h3>Through-plane anisotropy: patch embedding and scan order</h3>
+<p>An isotropic (4, 4, 4) patch embedding would merge four slices, 40 mm of anatomy, into one token in the first layer. AMR uses a (4, 4, 1) convolutional patch embedding and (2, 2, 1) patch merging, so the in-plane resolution falls stage by stage while all 16 slices are kept. The three stages have token grids of 32 &times; 32 &times; 16, 16 &times; 16 &times; 16 and 8 &times; 8 &times; 16 with 96, 192 and 384 channels, and each stage is one Mamba block (state size 16, convolution width 4, expansion 2).</p>
+<p>Scan names list the axes from fastest to slowest; H and W are in-plane and D is the slice axis. <strong>Flip4</strong> uses the in-plane orders WHD and HWD, each forward and reversed (four paths). In every path the slice axis is the slowest, so tokens of one slice are contiguous and each token&rsquo;s sequence neighbours are its in-plane neighbours, not tokens 10 mm away. The four paths share normalization and Mamba weights; their outputs are restored to voxel order, summed and added to the block input through a residual connection. Multi-axis scans in VMamba [35] and SegMamba [36] use fixed paths regardless of the voxel spacing.</p>
+
+<h3>Large deformation: Laplacian pyramid decoder</h3>
+<p>The decoder estimates the field coarse to fine [25] at four levels (r = 16, 8, 4, 2). Each level predicts a residual displacement that is added to the upsampled accumulated displacement of the previous level; upsampling is in-plane only, so every level keeps 16 slices. At levels 2 and 1 the moving features are warped by the accumulated displacement before fusion (feature warping, as in LapWarp [32]), and at level 0 the half-resolution moving volume of the convolutional skip path is warped the same way, so each residual is estimated from already aligned inputs.</p>
+
+<h3>Plausible fields: velocity integration</h3>
+<p>Every level predicts a stationary velocity field integrated with seven scaling-and-squaring steps [18]. The final head predicts a full-resolution velocity v, bounded to [&minus;1, 1] voxels by tanh, and</p>
+<div class="eq">&phi; = id + VecInt(v) + U(u<sup>(2)</sup>)</div>
+<p>Because the levels are added rather than composed, the final field is not guaranteed to be diffeomorphic; the remaining folding is reported as NJD.</p>
+
+<h3>Loss</h3>
+<div class="eq"><var>L</var> = <var>L</var><sub>NCC</sub> + 0.2 <var>L</var><sub>grad</sub> + 0.5 <var>L</var><sub>ms</sub> + 1.0 <var>L</var><sub>IC</sub> + 1.0 <var>L</var><sub>JP</sub></div>
+<ul class="plain">
+  <li><var>L</var><sub>NCC</sub>: negative mean local NCC between I<sub>f</sub> and I<sub>m</sub>&#8728;&phi; in a 9 &times; 9 &times; 9 window.</li>
+  <li><var>L</var><sub>grad</sub>: squared forward differences of the full-resolution velocity field.</li>
+  <li><var>L</var><sub>ms</sub>: multi-scale similarity; at each level both volumes are pooled by (r, r, 1), the moving one is warped by that level&rsquo;s accumulated displacement, and local NCC (3 &times; 3 &times; 3) is computed with weights 0.25, 0.5, 0.75, 1.0 from coarse to fine. It supervises every pyramid level, whereas the original LapWarp loss supervises only the finest.</li>
+  <li><var>L</var><sub>IC</sub>: inverse consistency, mean (v<sub>m&rarr;f</sub> + v<sub>f&rarr;m</sub>)<sup>2</sup>, computed from both directions in each step.</li>
+  <li><var>L</var><sub>JP</sub>: penalty on negative Jacobian determinants of the final field.</li>
+</ul>
+<div class="pager"><a class="pg" href="#motivation" rel="prev">&larr; Motivation</a><a class="pg" href="#setup" rel="next">Setup &rarr;</a></div>
+</section>
+<section class="page" id="setup" aria-label="Setup">
+<h2>Experimental setup</h2>
+<h3>Datasets</h3>
+<dl class="facts">
+  <dt>ACDC</dt><dd>150 short-axis cine MRI scans from Dijon University Hospital (1.5 T and 3.0 T), five groups of 30 (NOR, MINF, DCM, HCM, RV) [10]. Manual LV, RV and myocardium labels at ED and ES. Subjects 001&ndash;100 for five-fold cross-validation (80 train, 20 validation); subjects 101&ndash;150 as a fixed test set of 100 ordered pairs. The protocol follows MemWarp [32]; Dice before registration is 58.14%.</dd>
+  <dt>M&amp;Ms</dt><dd>Multi-centre, multi-vendor cine MRI [39]. The 150 labelled training cases (75 Siemens, 75 Philips) are used only for zero-shot evaluation of models trained on ACDC.</dd>
+  <dt>Preprocessing</dt><dd>Resampling to 1.8 &times; 1.8 &times; 10 mm (linear for images, nearest for labels), centre crop or zero padding to 128 &times; 128 &times; 16, min&ndash;max intensity normalization to [0, 1].</dd>
+</dl>
+
+<h3>Implementation</h3>
+<p>Adam with AMSGrad [40, 41], initial learning rate 10<sup>&minus;4</sup> with polynomial decay (power 0.9), batch size 1, 500 epochs on 160 ordered pairs per fold. Augmentation flips both volumes along one in-plane axis with probability 0.5 (never along the slice axis). The checkpoint with the best mean validation Dice over both directions is kept; validation labels are used only for this choice, with the same rule for every method. Training ran on an NVIDIA H100 PCIe.</p>
+
+<h3>Metrics and statistics</h3>
+<ul class="plain">
+  <li><strong>Dice</strong> of LV, RV and myocardium, averaged over both directions; <strong>HD95</strong> (mm) from bidirectional surface distances.</li>
+  <li><strong>NJD</strong>: percentage of voxels with det J &le; 0 (J = I + &nabla;u); <strong>SDlogJ</strong>: standard deviation of the log Jacobian determinant.</li>
+  <li>Single-model results are the mean &plusmn; sample SD over five folds; the ensemble averages the five predicted fields.</li>
+  <li>Paired two-sided Wilcoxon signed-rank tests over the 50 ACDC test subjects, without multiple-comparison correction. M&amp;Ms is reported descriptively.</li>
+</ul>
+
+<h3>Compared methods</h3>
+<p>VoxelMorph [19], TransMorph-Large [13], LKU-Net [24], MambaMorph [15] and LapWarp [32] were retrained with the same data, folds, optimizer, schedule, augmentation, epochs and checkpoint rule as AMR, each with the loss of its original implementation. Slicer Network [31] has no public code, so the value reported by MemWarp on the same test pairs is cited.</p>
+<p><strong>Loss-controlled experiment.</strong> LapWarp and AMR differ in both architecture and loss, so LapWarp was also trained with the AMR loss &mdash; <em>LapWarp (our loss)</em> &mdash; to separate the two effects.</p>
+<div class="pager"><a class="pg" href="#method" rel="prev">&larr; Method</a><a class="pg" href="#results" rel="next">Results &rarr;</a></div>
+</section>
+<section class="page" id="results" aria-label="Results">
+<h2>Registration results on ACDC</h2>
+<h3>Comparison with other methods</h3>
+<div class="tablewrap"><table>
+<caption>ACDC test set (50 subjects, 100 pairs). &plusmn; is the sample SD over five folds. &dagger; Value reported by MemWarp on the same test pairs.</caption>
+<thead><tr><th>Method</th><th>Dice (%) single</th><th>Dice (%) ensemble</th><th>HD95 (mm)</th><th>NJD (%)</th><th>SDlogJ</th></tr></thead>
+<tbody>
+<tr><th>Before registration</th><td><span class="barcell"><span class="barval">58.14</span></span></td><td>&ndash;</td><td>11.82</td><td>&ndash;</td><td>&ndash;</td></tr>
+<tr><th>VoxelMorph</th><td><span class="barcell"><span class="bar" style="width:37px"></span><span class="barval">74.56 &plusmn; 0.13</span></span></td><td>74.92</td><td>9.37</td><td>0</td><td>0.0385</td></tr>
+<tr><th>TransMorph</th><td><span class="barcell"><span class="bar" style="width:56px"></span><span class="barval">76.80 &plusmn; 0.15</span></span></td><td>77.09</td><td>9.10</td><td>0</td><td>0.0420</td></tr>
+<tr><th>LKU-Net</th><td><span class="barcell"><span class="bar" style="width:57px"></span><span class="barval">76.95 &plusmn; 0.11</span></span></td><td>77.20</td><td>9.12</td><td>0</td><td>0.0455</td></tr>
+<tr><th>MambaMorph</th><td><span class="barcell"><span class="bar" style="width:34px"></span><span class="barval">74.12 &plusmn; 0.36</span></span></td><td>74.33</td><td>9.60</td><td>0</td><td>0.0463</td></tr>
+<tr><th>LapWarp</th><td><span class="barcell"><span class="bar" style="width:66px"></span><span class="barval">78.05 &plusmn; 0.36</span></span></td><td>78.66</td><td>9.06</td><td>0.185</td><td>0.0728</td></tr>
+<tr><th>Slicer Network&dagger;</th><td><span class="barcell"><span class="bar" style="width:78px"></span><span class="barval">79.52</span></span></td><td>&ndash;</td><td>8.21</td><td>&ndash;</td><td>0.044</td></tr>
+<tr><th>LapWarp (our loss)</th><td><span class="barcell"><span class="bar" style="width:82px"></span><span class="barval">80.04 &plusmn; 0.14</span></span></td><td>80.40</td><td>8.41</td><td>0.122</td><td>0.0673</td></tr>
+<tr class="best"><th>AMR (ours)</th><td><span class="barcell"><span class="bar" style="width:85px"></span><span class="barval">80.43 &plusmn; 0.25</span></span></td><td>80.86</td><td>8.04</td><td>0.099</td><td>0.0650</td></tr>
+</tbody></table></div>
+<p>AMR has a higher Dice and a lower HD95 than all five methods trained with their original losses. Against the strongest of them, LapWarp, Dice is 2.38 pp higher (p = 3.9 &times; 10<sup>&minus;11</sup>), HD95 1.02 mm lower, NJD falls from 0.185% to 0.099% and SDlogJ from 0.0728 to 0.0650. VoxelMorph, TransMorph, LKU-Net and MambaMorph have zero NJD and low SDlogJ, but also lower Dice. The cited Slicer Network value is 0.91 pp below AMR.</p>
+
+<h3>Results by registration direction</h3>
+<div class="tablewrap"><table>
+<caption>Dice (%) and HD95 (mm) per direction, mean of the five single models.</caption>
+<thead><tr><th>Method</th><th>ES&rarr;ED Dice</th><th>ES&rarr;ED HD95</th><th>ED&rarr;ES Dice</th><th>ED&rarr;ES HD95</th></tr></thead>
+<tbody>
+<tr><th>VoxelMorph</th><td>76.92</td><td>8.98</td><td>72.20</td><td>9.75</td></tr>
+<tr><th>TransMorph</th><td>78.91</td><td>8.58</td><td>74.69</td><td>9.62</td></tr>
+<tr><th>LKU-Net</th><td>79.31</td><td>8.46</td><td>74.59</td><td>9.77</td></tr>
+<tr><th>MambaMorph</th><td>76.78</td><td>8.74</td><td>71.47</td><td>10.46</td></tr>
+<tr><th>LapWarp</th><td>82.13</td><td>8.02</td><td>73.98</td><td>10.10</td></tr>
+<tr><th>LapWarp (our loss)</th><td>83.71</td><td>6.89</td><td>76.38</td><td>9.92</td></tr>
+<tr class="best"><th>AMR (ours)</th><td>84.44</td><td>6.18</td><td>76.42</td><td>9.89</td></tr>
+</tbody></table></div>
+<p>Every method registers ES&rarr;ED better than ED&rarr;ES (gap 8.02 pp for AMR, 8.15 pp for LapWarp). Since the asymmetry appears in all methods, it probably comes from the difficulty of the direction rather than from the architecture.</p>
+
+<h3>Loss-controlled comparison</h3>
+<p>Trained with the AMR loss, LapWarp reaches 80.04% Dice, 1.99 pp above its original-loss version &mdash; most of the 2.38 pp gap between AMR and the original LapWarp. The direct comparison:</p>
+<div class="tablewrap"><table>
+<caption>AMR &minus; LapWarp (our loss). Paired two-sided Wilcoxon tests, no multiple-comparison correction.</caption>
+<thead><tr><th>Metric</th><th>Difference</th><th>p</th></tr></thead>
+<tbody>
+<tr><th>Dice, single (%)</th><td>+0.39</td><td>0.010</td></tr>
+<tr><th>Dice, ensemble (%)</th><td>+0.46</td><td>0.008</td></tr>
+<tr><th>HD95 (mm)</th><td>&minus;0.37</td><td>0.0017</td></tr>
+<tr><th>NJD (%)</th><td>&minus;0.023</td><td>1.9 &times; 10<sup>&minus;5</sup></td></tr>
+<tr><th>SDlogJ</th><td>&minus;0.0023</td><td>1.5 &times; 10<sup>&minus;4</sup></td></tr>
+<tr><th>Dice, ES&rarr;ED (%)</th><td>+0.73</td><td>0.013</td></tr>
+<tr><th>Dice, ED&rarr;ES (%)</th><td>+0.04</td><td>0.32</td></tr>
+<tr><th>Dice, myocardium (%)</th><td>+0.05</td><td>0.30</td></tr>
+</tbody></table></div>
+<p>With the loss matched, AMR still has a 0.39 pp higher Dice and lower HD95, NJD and SDlogJ. The Dice gain comes from the ES&rarr;ED direction; there is no difference in the myocardium. AMR also has 31% fewer parameters and about 27% of LapWarp&rsquo;s MACs.</p>
+<div class="pager"><a class="pg" href="#setup" rel="prev">&larr; Setup</a><a class="pg" href="#analysis" rel="next">Ablation &rarr;</a></div>
+</section>
+<section class="page" id="analysis" aria-label="Ablation">
+<h2>Ablation and scan design</h2>
+<h3>Ablation</h3>
+<div class="tablewrap"><table>
+<caption>Each row changes or removes one component of AMR. &Delta;Dice is relative to AMR.</caption>
+<thead><tr><th>Configuration</th><th>Dice (%)</th><th>&Delta;Dice</th><th>HD95 (mm)</th></tr></thead>
+<tbody>
+<tr class="best"><th>AMR</th><td>80.43 &plusmn; 0.25</td><td>&ndash;</td><td>8.04</td></tr>
+<tr><th>No multi-scale term (&lambda;<sub>ms</sub> = 0)</th><td>79.51 &plusmn; 0.31</td><td>&minus;0.92</td><td>8.58</td></tr>
+<tr><th>Patch (4, 4, 4)</th><td>79.85 &plusmn; 0.08</td><td>&minus;0.58</td><td>8.36</td></tr>
+<tr><th>Independent encoders</th><td>80.09 &plusmn; 0.13</td><td>&minus;0.34</td><td>8.21</td></tr>
+<tr><th>Early fusion</th><td>80.53 &plusmn; 0.45</td><td>+0.10</td><td>7.92</td></tr>
+<tr><th>Concatenation instead of sum/difference</th><td>80.24 &plusmn; 0.40</td><td>&minus;0.19</td><td>8.38</td></tr>
+<tr><th>No velocity integration</th><td>80.21 &plusmn; 0.17</td><td>&minus;0.22</td><td>8.17</td></tr>
+</tbody></table></div>
+<ul class="plain">
+  <li><strong>Multi-scale term.</strong> The largest effect: &minus;0.92 pp (p = 1.7 &times; 10<sup>&minus;7</sup>) and HD95 up from 8.04 to 8.58 mm, but NJD falls from 0.099% to 0.073%, so the term improves alignment at the cost of more folding.</li>
+  <li><strong>Patch size.</strong> A (4, 4, 4) patch lowers Dice by 0.58 pp (p = 5.4 &times; 10<sup>&minus;5</sup>) with almost the same parameter count (+4,608), so the effect is not model size.</li>
+  <li><strong>Encoder and fusion.</strong> Independent encoders lower Dice by 0.34 pp (p = 1.0 &times; 10<sup>&minus;5</sup>) despite 1.66 M more parameters. Early fusion is not significantly different (+0.10 pp, p = 0.24); concatenation is 0.19 pp lower (p = 0.044).</li>
+  <li><strong>Velocity integration.</strong> Predicting displacements directly lowers Dice by 0.22 pp (p = 5.4 &times; 10<sup>&minus;5</sup>) and raises NJD from 0.099% to 0.146%.</li>
+</ul>
+
+<h3>Scan design</h3>
+<div class="tablewrap"><table>
+<caption>Only the encoder&rsquo;s scan module is changed. Paths list the axes from fastest to slowest.</caption>
+<thead><tr><th>Scan</th><th style="text-align:left">Paths</th><th>Dice (%)</th><th>HD95 (mm)</th><th>NJD (%)</th></tr></thead>
+<tbody>
+<tr><th>Baseline</th><td class="order">DWH</td><td><span class="barcell"><span class="bar" style="width:29px"></span><span class="barval">80.16 &plusmn; 0.35</span></span></td><td>8.14</td><td>0.101</td></tr>
+<tr><th>1-scan</th><td class="order">WHD</td><td><span class="barcell"><span class="bar" style="width:34px"></span><span class="barval">80.19 &plusmn; 0.14</span></span></td><td>8.26</td><td>0.093</td></tr>
+<tr><th>2-scan</th><td class="order">WHD + HWD</td><td><span class="barcell"><span class="bar" style="width:50px"></span><span class="barval">80.28 &plusmn; 0.05</span></span></td><td>8.19</td><td>0.090</td></tr>
+<tr><th>4-scan</th><td class="order">WHD, HWD, DWH, DHW</td><td><span class="barcell"><span class="bar" style="width:58px"></span><span class="barval">80.32 &plusmn; 0.14</span></span></td><td>8.14</td><td>0.096</td></tr>
+<tr><th>6-scan</th><td class="order">{WHD, DWH, DHW} + reversed</td><td><span class="barcell"><span class="bar" style="width:58px"></span><span class="barval">80.32 &plusmn; 0.14</span></span></td><td>8.18</td><td>0.103</td></tr>
+<tr><th>SegMamba</th><td class="order">original module</td><td><span class="barcell"><span class="bar" style="width:65px"></span><span class="barval">80.36 &plusmn; 0.19</span></span></td><td>8.02</td><td>0.110</td></tr>
+<tr><th>VMambaMorph</th><td class="order">original module</td><td><span class="barcell"><span class="bar" style="width:52px"></span><span class="barval">80.29 &plusmn; 0.45</span></span></td><td>8.05</td><td>0.104</td></tr>
+<tr class="best"><th>Flip4 (AMR)</th><td class="order">{WHD, HWD} + reversed</td><td><span class="barcell"><span class="bar" style="width:77px"></span><span class="barval">80.43 &plusmn; 0.25</span></span></td><td>8.04</td><td>0.099</td></tr>
+</tbody></table></div>
+<p>The baseline, in which the slice axis is fastest, is lowest (80.16%). As the number of paths with the slice axis slowest grows from 1 to 2 to 4, Dice rises from 80.19% to 80.28% to 80.43%; Flip4 is 0.27, 0.24 and 0.16 pp above the baseline, 1-scan and 2-scan (p = 0.0010, 0.0065, 0.028). The 4-scan and 6-scan configurations, in which at least half of the paths have the slice axis fastest, reach 80.32%, below Flip4 but not significantly (p = 0.22, 0.17). The VMambaMorph cross-scan and SegMamba&rsquo;s tri-oriented scan are 0.14 and 0.07 pp lower (p = 0.041, 0.34), and SegMamba has a higher NJD (0.110% vs 0.099%, p = 2 &times; 10<sup>&minus;6</sup>).</p>
+<div class="pager"><a class="pg" href="#results" rel="prev">&larr; Results</a><a class="pg" href="#efficiency" rel="next">Efficiency &rarr;</a></div>
+</section>
+<section class="page" id="efficiency" aria-label="Efficiency">
+<h2>Computational cost and generalization</h2>
+<h3>Computational cost</h3>
+<div class="tablewrap"><table>
+<caption>Single model, 128 &times; 128 &times; 16 pair, NVIDIA H100 PCIe, mean of 100 runs after 10 warm-ups. MACs are for one registration direction.</caption>
+<thead><tr><th>Model</th><th>Params (M)</th><th>Encoder (M)</th><th>MACs (G)</th><th>Inference (ms)</th><th>Train step (ms)</th><th>Inference mem. (MiB)</th><th>Train mem. (MiB)</th></tr></thead>
+<tbody>
+<tr><th>VoxelMorph</th><td>0.33</td><td>0.07</td><td>19.5</td><td>4.03</td><td>19.93</td><td>169</td><td>291</td></tr>
+<tr><th>TransMorph</th><td>108.17</td><td>70.52</td><td>88.2</td><td>24.60</td><td>77.94</td><td>924</td><td>2,778</td></tr>
+<tr><th>LKU-Net</th><td>33.36</td><td>26.16</td><td>151.3</td><td>8.92</td><td>43.17</td><td>509</td><td>1,598</td></tr>
+<tr><th>MambaMorph</th><td>7.31</td><td>2.04</td><td>24.7</td><td>10.12</td><td>37.45</td><td>261</td><td>559</td></tr>
+<tr><th>LapWarp</th><td>34.60</td><td>18.58</td><td>899.0</td><td>58.56</td><td>140.06</td><td>1,336</td><td>4,366</td></tr>
+<tr class="best"><th>AMR</th><td>23.75</td><td>1.66</td><td>245.0</td><td>28.78</td><td>177.86</td><td>523</td><td>5,003</td></tr>
+</tbody></table></div>
+<p>Compared with LapWarp, AMR has 31% fewer parameters, about 27% of the MACs, shorter inference and less inference memory. Its encoder (1.66 M) is the second smallest after VoxelMorph; most parameters are in the decoder. Training steps are slower and use more memory, probably because the reversed pair is registered in every step for the inverse-consistency term.</p>
+
+<h3>Zero-shot transfer to M&amp;Ms</h3>
+<div class="tablewrap"><table>
+<caption>Mean Dice (%) on 150 M&amp;Ms cases, models trained on ACDC only. Descriptive statistics.</caption>
+<thead><tr><th>Method</th><th>Mean Dice (%)</th></tr></thead>
+<tbody>
+<tr><th>Before registration</th><td>53.50</td></tr>
+<tr><th>VoxelMorph</th><td>67.07</td></tr>
+<tr><th>MambaMorph</th><td>68.18</td></tr>
+<tr><th>LapWarp</th><td>69.29</td></tr>
+<tr><th>TransMorph</th><td>70.54</td></tr>
+<tr><th>LKU-Net</th><td>70.72</td></tr>
+<tr><th>LapWarp (our loss)</th><td>72.35</td></tr>
+<tr class="best"><th>AMR</th><td>73.09</td></tr>
+</tbody></table></div>
+<p>AMR reaches 73.09%, about 19.6 pp above the unregistered volumes and the highest among the compared methods (LV 80.21%, RV 66.51%, myocardium 72.56%; HD95 11.79 mm, NJD 0.123%). By vendor, the mean Dice is 74.39% for Siemens and 71.79% for Philips.</p>
+
+<h3>Qualitative results</h3>
+<p>On ES&rarr;ED registration of test subject 150, every method widens the ES left-ventricular cavity towards its ED shape, and LapWarp and AMR thin the thick ES myocardium closer to its ED shape. The Jacobian determinant is below 1 in the LV cavity for all methods. LapWarp and AMR show a few folded voxels in the cavity, and their values outside the heart are less uniform than those of VoxelMorph, TransMorph and LKU-Net.</p>
+<div class="pager"><a class="pg" href="#analysis" rel="prev">&larr; Ablation</a><a class="pg" href="#strain" rel="next">Strain &rarr;</a></div>
+</section>
+<section class="page" id="strain" aria-label="Strain">
+<h2>Strain analysis</h2>
+<p>To check whether the fields are usable downstream, myocardial strain was computed from each method&rsquo;s ES&rarr;ED field and compared with a segmentation-based reference, the ejection fraction and the diagnostic groups.</p>
+<h3>How strain was computed</h3>
+<ul class="plain">
+  <li>Only in-plane deformation was used, because the 10 mm slice spacing makes through-plane changes unreliable. Long-axis images are not available, so longitudinal strain was not evaluated.</li>
+  <li>Circumferential strain (negative in contraction) and radial strain (positive in contraction) were computed around the LV centre and averaged over the ED myocardium to give GCS and GRS. The most basal and most apical slices showing both LV and myocardium were excluded.</li>
+  <li><strong>Reference.</strong> ACDC has no ground-truth strain. From the expert labels, the mid-wall perimeter (mean of endocardial and epicardial perimeters) and the mean wall thickness (myocardial area / mid-wall perimeter) were computed per slice and summed, and their ED-to-ES change gave the GCS and GRS references. It matches slices by index, so it includes through-plane motion.</li>
+</ul>
+
+<h3>Global strain</h3>
+<div class="tablewrap"><table>
+<caption>Test set, 50 subjects (mean &plusmn; SD). MAE, bias and r are against the reference; &rho; is the Spearman correlation with the segmentation-derived ejection fraction.</caption>
+<thead><tr><th>Method</th><th>GCS (%)</th><th>GCS MAE (%p)</th><th>GCS bias (%p)</th><th>GCS r</th><th>&rho; (EF)</th><th>GRS (%)</th><th>GRS MAE (%p)</th><th>GRS r</th></tr></thead>
+<tbody>
+<tr><th>Reference</th><td>&minus;17.91 &plusmn; 8.76</td><td>&ndash;</td><td>&ndash;</td><td>&ndash;</td><td>&minus;0.941</td><td>50.69 &plusmn; 29.45</td><td>&ndash;</td><td>&ndash;</td></tr>
+<tr><th>VoxelMorph</th><td>&minus;11.84 &plusmn; 5.15</td><td>6.57</td><td>6.07</td><td>0.730</td><td>&minus;0.757</td><td>31.12 &plusmn; 15.64</td><td>23.27</td><td>0.623</td></tr>
+<tr><th>TransMorph</th><td>&minus;11.37 &plusmn; 5.19</td><td>6.59</td><td>6.54</td><td>0.805</td><td>&minus;0.837</td><td>29.60 &plusmn; 15.09</td><td>22.24</td><td>0.732</td></tr>
+<tr><th>LKU-Net</th><td>&minus;11.06 &plusmn; 5.16</td><td>6.91</td><td>6.85</td><td>0.745</td><td>&minus;0.767</td><td>31.56 &plusmn; 16.31</td><td>21.00</td><td>0.705</td></tr>
+<tr><th>MambaMorph</th><td>&minus;6.75 &plusmn; 3.47</td><td>11.17</td><td>11.17</td><td>0.604</td><td>&minus;0.730</td><td>24.60 &plusmn; 13.75</td><td>26.44</td><td>0.635</td></tr>
+<tr><th>LapWarp</th><td>&minus;12.82 &plusmn; 6.31</td><td>6.20</td><td>5.09</td><td>0.703</td><td>&minus;0.714</td><td>49.58 &plusmn; 23.56</td><td>15.18</td><td>0.739</td></tr>
+<tr class="best"><th>AMR</th><td>&minus;12.89 &plusmn; 6.09</td><td>5.48</td><td>5.02</td><td>0.829</td><td>&minus;0.846</td><td>40.10 &plusmn; 19.34</td><td>15.33</td><td>0.817</td></tr>
+</tbody></table></div>
+<p>All methods estimate less circumferential contraction than the reference (&minus;17.91%). AMR&rsquo;s GCS (&minus;12.89%) has the smallest MAE, 5.48%p, significantly smaller than every other method (p &le; 0.031), and the strongest correlations with the reference (r = 0.829) and with the ejection fraction (&rho; = &minus;0.846, p = 1.1 &times; 10<sup>&minus;14</sup>). For GRS, all methods are below the reference (50.69%); AMR has the highest correlation (r = 0.817), an MAE similar to LapWarp (15.33 vs 15.18%p, p = 0.77) and smaller than the others (p &le; 8.8 &times; 10<sup>&minus;4</sup>).</p>
+
+<h3>GCS by diagnostic group</h3>
+<div class="tablewrap"><table>
+<caption>GCS (%) per ACDC group, 10 subjects each.</caption>
+<thead><tr><th>Method</th><th>NOR</th><th>MINF</th><th>DCM</th><th>HCM</th><th>RV</th></tr></thead>
+<tbody>
+<tr><th>Reference</th><td>&minus;23.96 &plusmn; 2.56</td><td>&minus;10.45 &plusmn; 3.11</td><td>&minus;6.75 &plusmn; 2.97</td><td>&minus;26.16 &plusmn; 7.06</td><td>&minus;22.23 &plusmn; 2.46</td></tr>
+<tr><th>VoxelMorph</th><td>&minus;16.94 &plusmn; 2.69</td><td>&minus;9.68 &plusmn; 3.40</td><td>&minus;6.18 &plusmn; 3.29</td><td>&minus;13.89 &plusmn; 4.19</td><td>&minus;12.53 &plusmn; 4.74</td></tr>
+<tr><th>TransMorph</th><td>&minus;16.74 &plusmn; 1.73</td><td>&minus;8.30 &plusmn; 2.71</td><td>&minus;5.65 &plusmn; 2.56</td><td>&minus;14.28 &plusmn; 3.61</td><td>&minus;11.90 &plusmn; 5.32</td></tr>
+<tr><th>LKU-Net</th><td>&minus;16.10 &plusmn; 2.06</td><td>&minus;8.42 &plusmn; 2.95</td><td>&minus;5.75 &plusmn; 2.75</td><td>&minus;13.40 &plusmn; 4.15</td><td>&minus;11.63 &plusmn; 5.79</td></tr>
+<tr><th>MambaMorph</th><td>&minus;10.16 &plusmn; 1.70</td><td>&minus;5.69 &plusmn; 2.04</td><td>&minus;3.63 &plusmn; 2.11</td><td>&minus;8.85 &plusmn; 2.90</td><td>&minus;5.40 &plusmn; 3.70</td></tr>
+<tr><th>LapWarp</th><td>&minus;19.15 &plusmn; 4.03</td><td>&minus;9.94 &plusmn; 3.87</td><td>&minus;6.08 &plusmn; 3.28</td><td>&minus;15.22 &plusmn; 6.12</td><td>&minus;13.69 &plusmn; 5.10</td></tr>
+<tr class="best"><th>AMR</th><td>&minus;18.40 &plusmn; 2.59</td><td>&minus;9.08 &plusmn; 3.22</td><td>&minus;5.84 &plusmn; 3.20</td><td>&minus;17.17 &plusmn; 4.35</td><td>&minus;13.93 &plusmn; 5.38</td></tr>
+</tbody></table></div>
+<p>Every method reproduces the reference ordering NOR &gt; MINF &gt; DCM in contraction. The gap to the reference is small for the weakly contracting MINF and DCM groups (AMR +1.37 and +0.91%p) and large for NOR, HCM and RV (+5.56, +8.99, +8.30%p), so all methods underestimate strong contraction. The underestimation is smallest for LapWarp and AMR, and AMR is closest to the reference for HCM and RV. With 10 subjects per group, no between-group tests were performed.</p>
+<p class="note">ACDC has no ground-truth strain, so these results show consistency with clinical indices, not the accuracy of the strain values.</p>
+<div class="pager"><a class="pg" href="#efficiency" rel="prev">&larr; Efficiency</a><a class="pg" href="#conclusion" rel="next">Conclusion &rarr;</a></div>
+</section>
+<section class="page" id="conclusion" aria-label="Conclusion">
+<h2>Conclusion</h2>
+<p>This thesis proposed AnisoMamba-Reg (AMR), a Mamba-based network for unsupervised ED&ndash;ES registration of cardiac cine MRI whose slice spacing is much larger than its in-plane spacing. AMR combines a weight-shared Siamese Mamba encoder with sum and difference fusion, a Laplacian pyramid decoder and velocity integration, and handles anisotropy with a (4, 4, 1) patch embedding and the Flip4 scan.</p>
+<h3>Findings</h3>
+<ul class="plain">
+  <li>On the ACDC test set, AMR reached 80.43% Dice and 8.04 mm HD95, above all baselines trained with their original losses and 0.39 pp above LapWarp trained with the same loss, at about 27% of its MACs.</li>
+  <li>Of the 2.38 pp gap to the original LapWarp, 1.99 pp came from the loss: in hierarchical decoders, a loss that supervises every level matters as much as the architecture.</li>
+  <li>Dice rose as more scan paths traversed the slice axis slowest, and configurations with at least half of the paths slice-fastest did not beat Flip4. The order in which Mamba flattens tokens is a design variable that should follow the voxel spacing; in anisotropic volumes it helps to keep physically close in-plane neighbours contiguous.</li>
+  <li>The multi-scale similarity term, the anisotropic patch, the shared encoder and velocity integration each contributed to Dice. AMR also had the highest zero-shot Dice on M&amp;Ms (73.09%), and its GCS correlated most strongly with the segmentation reference and the ejection fraction (r = 0.829, &rho; = &minus;0.846).</li>
+</ul>
+<h3>Limitations and future work</h3>
+<ul class="plain">
+  <li>The pyramid levels are combined by addition, so the final field is not guaranteed to be diffeomorphic and NJD (0.099%) is not zero. Removing the multi-scale term lowers NJD to 0.073%, which shows a trade-off between alignment and regularity.</li>
+  <li>Only ED&ndash;ES registration was studied, training used ACDC alone, and without ground-truth strain the accuracy of the strain values could not be verified directly.</li>
+  <li>Future work will test the scan order and strain accuracy on data with other slice spacings and with known ground truth, and apply the AMR loss to other baselines to isolate the contribution of the architecture.</li>
+</ul>
+<div class="pager"><a class="pg" href="#strain" rel="prev">&larr; Strain</a><a class="pg" href="#references" rel="next">References &rarr;</a></div>
+</section>
+<section class="page" id="references" aria-label="References">
+<h2>References and links</h2>
+<h3>Resources</h3>
+<ul class="reslist">
+  <li class="res"><div><h3>Thesis</h3><p>Design of a Mamba-Based Network for Deformable Registration of Cardiac Magnetic Resonance Images (Pusan National University, February 2027)</p></div><span class="respending">To be posted</span></li>
+  <li class="res"><div><h3>Code</h3><p>AnisoMamba-Reg implementation</p></div><span class="respending">To be released</span></li>
+</ul>
+<h3>Related sites</h3>
+<ul class="links">
+<li><a href="https://www.creatis.insa-lyon.fr/Challenge/acdc/">ACDC dataset</a> &mdash; Automated Cardiac Diagnosis Challenge, CREATIS, Lyon</li>
+<li><a href="https://www.ub.edu/mnms/">M&amp;Ms dataset</a> &mdash; Multi-Centre, Multi-Vendor &amp; Multi-Disease Cardiac Image Segmentation Challenge</li>
+<li><a href="https://github.com/state-spaces/mamba">Mamba</a> &mdash; Official implementation of the selective state-space model</li>
+<li><a href="https://github.com/voxelmorph/voxelmorph">VoxelMorph</a> &mdash; Learning-based registration baseline</li>
+<li><a href="https://github.com/tinymilky/Mem-Warp">MemWarp / LapWarp</a> &mdash; Cardiac registration baseline and pyramid decoder reference</li>
+<li><a href="https://github.com/Guo-Stone/MambaMorph">MambaMorph</a> &mdash; Mamba-based registration baseline</li>
+<li><a href="https://github.com/ziyangwang007/VMambaMorph">VMambaMorph</a> &mdash; Cross-scan Mamba registration (scan comparison)</li>
+</ul>
+<h3>References</h3>
+<ol class="refs">
+<li>G. A. Roth et al., "Global burden of cardiovascular diseases and risk factors, 1990-2019: Update from the GBD 2019 study," <i>J. Am. Coll. Cardiol.</i>, vol. 76, no. 25, pp. 2982-3021, 2020.</li>
+<li>C. M. Kramer, J. Barkhausen, C. Bucciarelli-Ducci, S. D. Flamm, R. J. Kim, and E. Nagel, "Standardized cardiovascular magnetic resonance imaging (CMR) protocols: 2020 update," <i>J. Cardiovasc. Magn. Reson.</i>, vol. 22, no. 1, Art. no. 17, 2020.</li>
+<li>S. Romano et al., "Feature-tracking global longitudinal strain predicts mortality in patients with preserved ejection fraction: A multicenter study," <i>JACC Cardiovasc. Imaging</i>, vol. 13, no. 4, pp. 940-947, 2020.</li>
+<li>A. Scatteia, A. Baritussio, and C. Bucciarelli-Ducci, "Strain imaging using cardiac magnetic resonance," <i>Heart Fail. Rev.</i>, vol. 22, no. 4, pp. 465-476, 2017.</li>
+<li>E. A. Zerhouni, D. M. Parish, W. J. Rogers, A. Yang, and E. P. Shapiro, "Human heart: Tagging with MR imaging &mdash; A method for noninvasive assessment of myocardial motion," <i>Radiology</i>, vol. 169, no. 1, pp. 59-63, 1988.</li>
+<li>A. Schuster et al., "Cardiovascular magnetic resonance myocardial feature tracking: Concepts and clinical applications," <i>Circ. Cardiovasc. Imaging</i>, vol. 9, no. 4, Art. no. e004077, 2016.</li>
+<li>H. M. Almutairi, R. Boubertakh, M. E. Miquel, and S. E. Petersen, "Myocardial deformation assessment using cardiovascular magnetic resonance-feature tracking technique," <i>Br. J. Radiol.</i>, vol. 90, no. 1080, Art. no. 20170072, 2017.</li>
+<li>M. M. Lamacie et al., "Quantification of global myocardial function by Cine MRI deformable registration-based analysis: Comparison with MR feature tracking and speckle-tracking echocardiography," <i>Eur. Radiol.</i>, vol. 27, no. 4, pp. 1404-1415, 2017.</li>
+<li>M. A. Morales et al., "DeepStrain: A deep learning workflow for the automated characterization of cardiac mechanics," <i>Front. Cardiovasc. Med.</i>, vol. 8, Art. no. 730316, 2021.</li>
+<li>O. Bernard et al., "Deep learning techniques for automatic MRI cardiac multi-structures segmentation and diagnosis: Is the problem solved?," <i>IEEE Trans. Med. Imag.</i>, vol. 37, no. 11, pp. 2514-2525, 2018.</li>
+<li>J. Yang et al., "AlignShift: Bridging the gap of imaging thickness in 3D anisotropic volumes," in <i>Proc. MICCAI</i>, 2020, pp. 562-572.</li>
+<li>C. Qin et al., "Joint learning of motion estimation and segmentation for cardiac MR image sequences," in <i>Proc. MICCAI</i>, 2018, pp. 472-480.</li>
+<li>J. Chen, E. C. Frey, Y. He, W. P. Segars, Y. Li, and Y. Du, "TransMorph: Transformer for unsupervised medical image registration," <i>Med. Image Anal.</i>, vol. 82, Art. no. 102615, 2022.</li>
+<li>A. Gu and T. Dao, "Mamba: Linear-time sequence modeling with selective state spaces," in <i>Proc. Conf. Lang. Model. (COLM)</i>, 2024.</li>
+<li>Y. Wang, T. Guo, W. Yuan, S. Shu, C. Meng, and X. Bai, "Mamba-based deformable medical image registration with an annotated brain MR-CT dataset," <i>Comput. Med. Imag. Graph.</i>, vol. 123, Art. no. 102566, 2025.</li>
+<li>Z. Wang, J.-Q. Zheng, C. Ma, and T. Guo, "VMambaMorph: A multi-modality deformable image registration framework based on visual state space model with cross-scan module," arXiv:2404.05105, 2024.</li>
+<li>M. Jaderberg, K. Simonyan, A. Zisserman, and K. Kavukcuoglu, "Spatial transformer networks," in <i>Proc. NeurIPS</i>, vol. 28, 2015, pp. 2017-2025.</li>
+<li>A. V. Dalca, G. Balakrishnan, J. Guttag, and M. R. Sabuncu, "Unsupervised learning of probabilistic diffeomorphic registration for images and surfaces," <i>Med. Image Anal.</i>, vol. 57, pp. 226-236, 2019.</li>
+<li>G. Balakrishnan, A. Zhao, M. R. Sabuncu, J. Guttag, and A. V. Dalca, "VoxelMorph: A learning framework for deformable medical image registration," <i>IEEE Trans. Med. Imag.</i>, vol. 38, no. 8, pp. 1788-1800, 2019.</li>
+<li>D. Rueckert, L. I. Sonoda, C. Hayes, D. L. G. Hill, M. O. Leach, and D. J. Hawkes, "Nonrigid registration using free-form deformations: Application to breast MR images," <i>IEEE Trans. Med. Imag.</i>, vol. 18, no. 8, pp. 712-721, 1999.</li>
+<li>J.-P. Thirion, "Image matching as a diffusion process: An analogy with Maxwell&rsquo;s demons," <i>Med. Image Anal.</i>, vol. 2, no. 3, pp. 243-260, 1998.</li>
+<li>B. B. Avants, C. L. Epstein, M. Grossman, and J. C. Gee, "Symmetric diffeomorphic image registration with cross-correlation: Evaluating automated labeling of elderly and neurodegenerative brain," <i>Med. Image Anal.</i>, vol. 12, no. 1, pp. 26-41, 2008.</li>
+<li>O. Ronneberger, P. Fischer, and T. Brox, "U-Net: Convolutional networks for biomedical image segmentation," in <i>Proc. MICCAI</i>, 2015, pp. 234-241.</li>
+<li>X. Jia, J. Bartlett, T. Zhang, W. Lu, Z. Qiu, and J. Duan, "U-Net vs transformer: Is U-Net outdated in medical image registration?," in <i>Proc. MLMI</i>, 2022, pp. 151-160.</li>
+<li>T. C. W. Mok and A. C. S. Chung, "Large deformation diffeomorphic image registration with Laplacian pyramid networks," in <i>Proc. MICCAI</i>, 2020, pp. 211-221.</li>
+<li>A. Hering et al., "Learn2Reg: Comprehensive multi-task medical image registration challenge, dataset and evaluation in the era of deep learning," <i>IEEE Trans. Med. Imag.</i>, vol. 42, no. 3, pp. 697-712, 2023.</li>
+<li>X. Hu, M. Kang, W. Huang, M. R. Scott, R. Wiest, and M. Reyes, "Dual-stream pyramid registration network," in <i>Proc. MICCAI</i>, 2019, pp. 382-390.</li>
+<li>J. Shi et al., "XMorpher: Full transformer for deformable medical image registration via cross attention," in <i>Proc. MICCAI</i>, 2022, pp. 217-226.</li>
+<li>A. Khalil, S.-C. Ng, Y. M. Liew, and K. W. Lai, "An overview on image registration techniques for cardiac diagnosis and treatment," <i>Cardiol. Res. Pract.</i>, vol. 2018, Art. no. 1437125, 2018.</li>
+<li>G. A. Bello et al., "Deep learning cardiac motion analysis for human survival prediction," <i>Nat. Mach. Intell.</i>, vol. 1, no. 2, pp. 95-104, 2019.</li>
+<li>H. Zhang, X. Chen, R. Wang, R. Hu, D. Liu, and G. Li, "Slicer networks," arXiv:2401.09833, 2024.</li>
+<li>H. Zhang, X. Chen, R. Hu, D. Liu, G. Li, and R. Wang, "MemWarp: Discontinuity-preserving cardiac registration with memorized anatomical filters," in <i>Proc. MICCAI</i>, 2024, pp. 671-681.</li>
+<li>A. Gu, K. Goel, and C. R&eacute;, "Efficiently modeling long sequences with structured state spaces," in <i>Proc. ICLR</i>, 2022.</li>
+<li>L. Zhu, B. Liao, Q. Zhang, X. Wang, W. Liu, and X. Wang, "Vision Mamba: Efficient visual representation learning with bidirectional state space model," in <i>Proc. ICML</i>, 2024.</li>
+<li>Y. Liu et al., "VMamba: Visual state space model," in <i>Proc. NeurIPS</i>, vol. 37, 2024, pp. 103031-103063.</li>
+<li>Z. Xing, T. Ye, Y. Yang, G. Liu, and L. Zhu, "SegMamba: Long-range sequential modeling Mamba for 3D medical image segmentation," in <i>Proc. MICCAI</i>, 2024, pp. 578-588.</li>
+<li>S. Li, H. Singh, and A. Grover, "Mamba-ND: Selective state space modeling for multi-dimensional data," in <i>Proc. ECCV</i>, 2024, pp. 75-92.</li>
+<li>F. Isensee, P. F. Jaeger, S. A. A. Kohl, J. Petersen, and K. H. Maier-Hein, "nnU-Net: A self-configuring method for deep learning-based biomedical image segmentation," <i>Nat. Methods</i>, vol. 18, no. 2, pp. 203-211, 2021.</li>
+<li>V. M. Campello et al., "Multi-centre, multi-vendor and multi-disease cardiac segmentation: The M&amp;Ms challenge," <i>IEEE Trans. Med. Imag.</i>, vol. 40, no. 12, pp. 3543-3554, 2021.</li>
+<li>D. P. Kingma and J. Ba, "Adam: A method for stochastic optimization," in <i>Proc. ICLR</i>, 2015.</li>
+<li>S. J. Reddi, S. Kale, and S. Kumar, "On the convergence of Adam and beyond," in <i>Proc. ICLR</i>, 2018.</li>
+</ol>
+<div class="pager"><a class="pg" href="#conclusion" rel="prev">&larr; Conclusion</a><span></span></div>
+</section>
 </main>
 <footer class="foot"><div class="wrap">Pusan National University</div></footer>
 <script>
