@@ -130,11 +130,11 @@ ul.links li{margin-bottom:.3rem}
 <h3>Main results</h3>
 <dl class="facts">
   <dt>Dataset</dt><dd>ACDC test set, 50 subjects (100 ordered pairs), five-fold cross-validation</dd>
-  <dt>Mean Dice</dt><dd>80.43% single model, 80.86% ensemble (best baseline LapWarp 78.05%)</dd>
+  <dt>Mean Dice</dt><dd>80.43% single model, 80.86% ensemble (best retrained baseline, LapWarp: 78.05%)</dd>
   <dt>Same loss</dt><dd>+0.39 pp Dice over LapWarp trained with the AMR loss (p = 0.010)</dd>
   <dt>HD95</dt><dd>8.04 mm (LapWarp 9.06 mm)</dd>
   <dt>Folding (NJD)</dt><dd>0.099% (LapWarp 0.185%)</dd>
-  <dt>Compute</dt><dd>245 GMACs per pair, about 27% of LapWarp</dd>
+  <dt>Compute</dt><dd>245 GMACs per one-direction registration, about 27% of LapWarp</dd>
   <dt>Zero-shot</dt><dd>73.09% mean Dice on M&amp;Ms without retraining</dd>
   <dt>Strain</dt><dd>Global circumferential strain correlates with the segmentation reference at r = 0.829</dd>
 </dl>
@@ -172,7 +172,7 @@ ul.links li{margin-bottom:.3rem}
 <h3>Related work: deformable registration</h3>
 <p>Registration estimates a transformation &phi; = id + u that aligns a moving volume I<sub>m</sub> to a fixed volume I<sub>f</sub>; the warp I<sub>m</sub>&#8728;&phi; is computed with a differentiable spatial transformer [17]. To improve topology preservation, a network can predict a stationary velocity field v and integrate it by scaling and squaring [18]. Unsupervised training minimizes an image similarity term plus a regularizer on the field [19].</p>
 <div class="eq">&phi;&#770; = arg min<sub>&phi;</sub> &nbsp;<var>L</var><sub>sim</sub>(I<sub>f</sub>, I<sub>m</sub>&#8728;&phi;) + &lambda; <var>L</var><sub>reg</sub>(&phi;)</div>
-<p>Classical methods optimize each pair iteratively: free-form deformations with B-spline control points [20], demons [21] and diffeomorphic models [22]. They are accurate but slow.</p>
+<p>Classical methods optimize each pair iteratively: free-form deformations with B-spline control points [20], demons [21] and diffeomorphic models [22], but the optimization must be repeated for every pair, which is slow.</p>
 
 <h3>Related work: learning-based registration</h3>
 <p>VoxelMorph [19] replaced per-pair optimization with a U-Net [23] that predicts the field in one pass. Later work widened the receptive field with transformers [13] or large kernels [24], and estimated large displacements coarse to fine with Laplacian pyramid networks [25]; Learn2Reg [26] compared many of these methods. VoxelMorph, TransMorph and LKU-Net take the two volumes concatenated along the channel axis and ignore the voxel spacing, whereas dual-stream networks encode the two volumes separately [27, 28].</p>
@@ -426,7 +426,7 @@ ul.links li{margin-bottom:.3rem}
 <ul class="plain">
   <li>On the ACDC test set, AMR reached 80.43% Dice and 8.04 mm HD95, above all baselines trained with their original losses and 0.39 pp above LapWarp trained with the same loss, at about 27% of its MACs.</li>
   <li>Of the 2.38 pp gap to the original LapWarp, 1.99 pp came from the loss: in hierarchical decoders, a loss that supervises every level matters as much as the architecture.</li>
-  <li>Dice rose as more scan paths traversed the slice axis slowest, and configurations with at least half of the paths slice-fastest did not beat Flip4. The order in which Mamba flattens tokens is a design variable that should follow the voxel spacing; in anisotropic volumes it helps to keep physically close in-plane neighbours contiguous.</li>
+  <li>Dice rose as more scan paths traversed the slice axis slowest, and configurations with at least half of the paths slice-fastest did not beat Flip4. The order in which Mamba flattens tokens is a design variable that should follow the voxel spacing; the results suggest that in anisotropic volumes it helps to keep physically close in-plane neighbours contiguous.</li>
   <li>The multi-scale similarity term, the anisotropic patch, the shared encoder and velocity integration each contributed to Dice. AMR also had the highest zero-shot Dice on M&amp;Ms (73.09%), and its GCS correlated most strongly with the segmentation reference and the ejection fraction (r = 0.829, &rho; = &minus;0.846).</li>
 </ul>
 <h3>Limitations and future work</h3>
